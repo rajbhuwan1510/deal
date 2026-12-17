@@ -1,0 +1,20 @@
+{
+    "name":  "deal_picker",
+    "version":  "1.0.0",
+    "description":  "Mobile-size web app showing the latest deals from fs_graph.site_deals, refreshed every 5 minutes",
+    "main":  "server.js",
+    "scripts":  {
+                    "start":  "node server.js"
+                },
+    "keywords":  [
+
+                 ],
+    "author":  "",
+    "license":  "ISC",
+    "type":  "commonjs",
+    "dependencies":  {
+                         "dotenv":  "^18.0.10",
+                         "express":  "^5.3.0",
+                         "mongodb":  "^7.10.1"
+                     }
+}

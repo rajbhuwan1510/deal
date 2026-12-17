@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#F7F8FA" />
+  <meta name="format-detection" content="telephone=no" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Deal Picker" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" type="image/png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <title>Deal Picker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="phone">
+    <div class="ptr" id="ptr">
+      <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></svg>
+    </div>
+    <main id="screen" class="screen">
+      <header class="appbar">
+        <span class="soft-btn logo" title="Deal Picker">
+          <svg viewBox="0 0 24 24"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.4"/></svg>
+        </span>
+        <div class="appbar-title">
+          <h1 id="pageTitle">Deals</h1>
+          <div class="status" id="status"><i class="dot"></i><span id="statusText">Connecting…</span></div>
+        </div>
+        <button class="soft-btn bell" id="bellBtn" title="New deals">
+          <svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9zM10 20a2 2 0 0 0 4 0"/></svg>
+          <i class="bell-badge hidden" id="bellBadge">0</i>
+        </button>
+      </header>
+
+      <div class="search-row">
+        <label class="search">
+          <input id="q" type="search" placeholder="Search deals…" autocomplete="off" />
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </label>
+        <button class="filter-btn" id="stockBtn" title="In-stock only">
+          <svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+        </button>
+      </div>
+
+      <section class="banners-wrap" id="bannersWrap">
+        <div class="banners" id="banners"></div>
+        <div class="banner-dots" id="bannerDots"></div>
+      </section>
+
+      <nav class="chips" id="chips"></nav>
+
+      <div class="section-head">
+        <h2 id="sectionTitle">Just dropped</h2>
+        <button class="sort-btn" id="sortBtn"><span id="sortLabel">Newest</span>
+          <svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>
+        </button>
+      </div>
+
+      <button class="new-pill hidden" id="newPill">
+        <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        <span id="newPillText">New deals</span>
+      </button>
+
+      <div class="grid" id="grid"></div>
+      <div class="empty hidden" id="empty">
+        <div class="empty-icon">
+          <svg viewBox="0 0 24 24"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.4"/></svg>
+        </div>
+        <p id="emptyText">No deals here yet</p>
+      </div>
+      <div class="loader" id="loader"><span></span><span></span><span></span></div>
+      <div id="sentinel"></div>
+    </main>
+
+    <nav class="tabbar">
+      <button class="tab active" data-tab="home" title="Deals">
+        <svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      </button>
+      <button class="tab" data-tab="drops" title="Top drops">
+        <svg viewBox="0 0 24 24"><path d="M3 7l6 6 4-4 8 8M21 11v6h-6"/></svg>
+      </button>
+      <button class="tab" data-tab="saved" title="Saved">
+        <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>
+        <i class="badge hidden" id="savedCount">0</i>
+      </button>
+    </nav>
+
+    <!-- Detail view -->
+    <section class="detail" id="detail" aria-hidden="true">
+      <div class="detail-scroll" id="detailScroll">
+        <div class="gallery">
+          <div class="detail-top">
+            <button class="plain-btn" id="backBtn" title="Back">
+              <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+            </button>
+            <button class="soft-btn fav" id="detailFav" title="Save">
+              <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>
+            </button>
+          </div>
+          <div class="slides" id="slides"></div>
+          <div class="stage"></div>
+          <div class="dots" id="dots"></div>
+        </div>
+        <div class="sheet" id="sheet"></div>
+      </div>
+      <div class="buybar">
+        <div class="buy-info">
+          <small>Deal price</small>
+          <strong id="buyPrice">₹0</strong>
+        </div>
+        <a class="buy" id="buyBtn" target="_blank" rel="noopener noreferrer">
+          <span id="buyLabel">Get deal</span>
+          <svg viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></svg>
+        </a>
+      </div>
+    </section>
+
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
