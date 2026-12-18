@@ -420,9 +420,8 @@
     const badges = [
       d.dealScore ? `<span class="mb score">Score ${d.dealScore}</span>` : '',
       d.isDeal ? '<span class="mb deal">Live deal</span>' : '',
-      isLowest(d) ? '<span class="mb low">Lowest ever</span>' : '',
-      save ? `<span class="mb save">Save ${inr(save)}</span>` : '',
-    ].join('');
+      isLowest(d) ? '<span class="mb low">Lowest ever</span>' : (save ? `<span class="mb save">Save ${inr(save)}</span>` : ''),
+    ].filter(Boolean).slice(0, 2).join('');
     return `
       <article class="card ${isNew ? 'is-new' : ''}" data-id="${esc(d.id)}" style="${anim}--tint:${tint(d.id)}">
         ${pct ? `<span class="off-tag">${pct}% OFF</span>` : ''}
