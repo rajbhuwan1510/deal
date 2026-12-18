@@ -201,18 +201,35 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   background: var(--card); color: var(--ink-2); font-size: 11.5px;
   box-shadow: var(--shadow); transition: all .25s var(--ease);
 }
-.chip .ic { width: 18px; height: 18px; border-radius: 6px; display: grid; place-items: center; color: #fff; font-size: 10px; font-weight: 600; }
+.chip .ic { position: relative; overflow: hidden; width: 18px; height: 18px; border-radius: 6px; display: grid; place-items: center; color: #fff; font-size: 10px; font-weight: 600; flex: none; }
+.chip .ic img, .store-ic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.chip-cnt { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 99px; background: rgba(17, 24, 39, .07); color: var(--ink-2); }
+.chip.active .chip-cnt { background: rgba(255, 90, 95, .14); color: var(--coral); }
 .chip.active { color: var(--coral); font-weight: 500; }
 .chip.active .ic.all { background: var(--coral); }
 .ic.all { background: var(--ink-3); }
 
 .section-head { display: flex; align-items: center; justify-content: space-between; margin: 16px 0 12px; }
 .section-head h2 { font-size: 15px; font-weight: 500; }
+.sort-wrap { position: relative; }
 .sort-btn {
   display: flex; align-items: center; gap: 2px; font-size: 10.5px; color: var(--ink-2);
   background: var(--card); padding: 5px 8px 5px 11px; border-radius: 8px; box-shadow: var(--shadow);
 }
 .sort-btn svg { width: 14px; height: 14px; }
+.sort-menu {
+  position: absolute; top: calc(100% + 6px); right: 0; min-width: 132px; z-index: 30;
+  background: var(--card); border-radius: 12px; padding: 5px;
+  box-shadow: 0 10px 28px rgba(17, 24, 39, .14), 0 2px 6px rgba(17, 24, 39, .06);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.sort-menu.hidden { display: none; }
+.sort-opt {
+  text-align: left; font-size: 11.5px; color: var(--ink-2); padding: 8px 10px;
+  border-radius: 8px; font-weight: 500;
+}
+.sort-opt:active { background: rgba(17, 24, 39, .05); }
+.sort-opt.active { color: var(--coral); background: var(--coral-soft); font-weight: 600; }
 
 /* ---------- New deals pill ---------- */
 .new-pill {
@@ -279,6 +296,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 
 .store { display: flex; align-items: center; gap: 5px; margin-top: 6px; font-size: 9.5px; color: var(--ink-3); }
 .store i { width: 5px; height: 5px; border-radius: 50%; }
+.store-ic { position: relative; overflow: hidden; width: 13px; height: 13px; border-radius: 4px; display: grid; place-items: center; color: #fff; font-size: 8px; font-weight: 700; flex: none; }
 .title {
   font-size: 12px; font-weight: 500; line-height: 1.35; margin-top: 2px; color: var(--ink);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 32px;
@@ -303,6 +321,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .mb.save { background: var(--save-soft); color: var(--save); }
 .mb.low { background: var(--gold-soft); color: var(--gold); }
 .mb.deal { background: var(--coral-soft); color: var(--coral); }
+.mb.score { background: #E8F2FF; color: #1E63B5; font-weight: 600; }
 
 /* ---------- Similar products (product page) ---------- */
 .similar {

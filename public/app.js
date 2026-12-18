@@ -7,7 +7,7 @@
     bellBtn: $('#bellBtn'), bellBadge: $('#bellBadge'),
     newPill: $('#newPill'), newPillText: $('#newPillText'),
     empty: $('#empty'), emptyText: $('#emptyText'), loader: $('#loader'), sentinel: $('#sentinel'),
-    sectionTitle: $('#sectionTitle'), sortBtn: $('#sortBtn'), sortLabel: $('#sortLabel'), stockBtn: $('#stockBtn'),
+    sectionTitle: $('#sectionTitle'), sortWrap: $('#sortWrap'), sortBtn: $('#sortBtn'), sortMenu: $('#sortMenu'), sortLabel: $('#sortLabel'), stockBtn: $('#stockBtn'),
     savedCount: $('#savedCount'), toast: $('#toast'),
     detail: $('#detail'), detailScroll: $('#detailScroll'), slides: $('#slides'), dots: $('#dots'),
     sheet: $('#sheet'), backBtn: $('#backBtn'), detailFav: $('#detailFav'),
@@ -21,13 +21,25 @@
     Amazon: '#F3A847', Flipkart: '#5A8DEE', Myntra: '#F26B8A', Ajio: '#6B7A90',
     'Tata CLiQ': '#C9578A', JioMart: '#3A9AD0', Meesho: '#A35BB5', Croma: '#2DB3A0',
   };
+  const STORE_DOMAIN = {
+    Amazon: 'amazon.in', Flipkart: 'flipkart.com', Myntra: 'myntra.com', Ajio: 'ajio.com',
+    'Tata CLiQ': 'tatacliq.com', JioMart: 'jiomart.com', Meesho: 'meesho.com', Croma: 'croma.com',
+  };
   const storeColor = (s) => STORE_COLOR[s] || '#B3B5C3';
+  const storeLogoUrl = (s) => (STORE_DOMAIN[s] ? `https://www.google.com/s2/favicons?domain=${STORE_DOMAIN[s]}&sz=64` : '');
+  function storeIconHTML(s, cls = 'ic') {
+    const url = storeLogoUrl(s);
+    const img = url
+      ? `<img src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />`
+      : '';
+    return `<span class="${cls}" style="background:${storeColor(s)}">${esc(s[0] || '')}${img}</span>`;
+  }
   const TINTS = ['#FFE1E1', '#D7F1F4', '#FFE8D2', '#E6E0FB', '#DFF3D9', '#FFF0C8'];
   const tint = (id) => TINTS[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % TINTS.length];
-  const SORTS = { new: 'Newest', drop: 'Biggest drop', price: 'Price: low' };
+  const SORTS = { new: 'Newest', score: 'Top score', drop: 'Biggest drop', price: 'Price: low' };
 
   const state = {
-    list: [],              // shown deals, newest first
+    list: [],              // shown deals
     pending: new Map(),    // arrived via live updates, not yet shown
     newIds: new Set(),     // highlighted as NEW
     rendered: new Set(),   // ids already animated in
@@ -71,11 +83,20 @@
     return `<div class="stars">${[1, 2, 3, 4, 5].map((i) => `<span class="${i <= full ? 'on' : 'off'}">★</span>`).join('')}</div>`;
   }
   function ago(t) {
-    const s = Math.max(0, (Date.now() - new Date(t).getTime()) / 1000);
+    const ms = new Date(t).getTime();
+    if (!Number.isFinite(ms)) return '';
+    const s = Math.max(0, (Date.now() - ms) / 1000);
     if (s < 60) return 'just now';
-    if (s < 3600) return Math.floor(s / 60) + 'm ago';
-    if (s < 86400) return Math.floor(s / 3600) + 'h ago';
-    return Math.floor(s / 86400) + 'd ago';
+    if (s < 3600) {
+      const m = Math.floor(s / 60);
+      return `${m} ${m === 1 ? 'min' : 'mins'} ago`;
+    }
+    if (s < 86400) {
+      const h = Math.floor(s / 3600);
+      return `${h} ${h === 1 ? 'hour' : 'hours'} ago`;
+    }
+    const d = Math.floor(s / 86400);
+    return `${d} ${d === 1 ? 'day' : 'days'} ago`;
   }
   function until(t) {
     const m = Math.ceil((new Date(t).getTime() - Date.now()) / 60000);
@@ -191,7 +212,8 @@
     state.loadingMore = true;
     el.loader.classList.remove('hidden');
     try {
-      const oldest = state.list[state.list.length - 1].time;
+      const oldest = state.list.reduce((m, d) => (d.time && (!m || d.time < m) ? d.time : m), null);
+      if (!oldest) { state.reachedEnd = true; return; }
       const { deals } = await api('?before=' + encodeURIComponent(oldest));
       if (!deals.length) state.reachedEnd = true;
       mergeIntoList(deals);
@@ -360,6 +382,8 @@
     let items = sourceItems().slice(); // search results stay in best-match order
     if (state.store !== 'all') items = items.filter((d) => d.store === state.store);
     if (state.inStockOnly) items = items.filter((d) => d.inStock);
+    if (state.sort === 'score' && !searching()) items.sort((a, b) => (b.dealScore || 0) - (a.dealScore || 0) || new Date(b.time) - new Date(a.time));
+    if (state.sort === 'new') items.sort((a, b) => new Date(b.time) - new Date(a.time));
     if (state.sort === 'drop') items.sort((a, b) => offPct(b) - offPct(a) || savings(b) - savings(a));
     if (state.sort === 'price') items.sort((a, b) => (a.price ?? 1e12) - (b.price ?? 1e12));
     return items;
@@ -367,8 +391,14 @@
 
   function renderChips() {
     const source = sourceItems();
+    const useDaily = !searching() && state.tab !== 'saved' && state.meta && state.meta.dailyCounts;
     const counts = {};
-    source.forEach((d) => { counts[d.store] = (counts[d.store] || 0) + 1; });
+    if (useDaily) {
+      Object.assign(counts, state.meta.dailyCounts.byStore || {});
+    } else {
+      source.forEach((d) => { counts[d.store] = (counts[d.store] || 0) + 1; });
+    }
+    const totalCount = useDaily ? (state.meta.dailyCounts.total || 0) : source.length;
     const stores = Object.keys(counts).sort((a, b) => {
       const ia = STORE_ORDER.indexOf(a), ib = STORE_ORDER.indexOf(b);
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
@@ -376,9 +406,9 @@
     if (state.store !== 'all' && !counts[state.store]) stores.push(state.store);
     const allIcon = '<span class="ic all"><svg viewBox="0 0 24 24" style="width:11px;height:11px;stroke-width:2.4"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg></span>';
     el.chips.innerHTML =
-      `<button class="chip ${state.store === 'all' ? 'active' : ''}" data-store="all">${allIcon}All</button>` +
+      `<button class="chip ${state.store === 'all' ? 'active' : ''}" data-store="all">${allIcon}All<span class="chip-cnt">${totalCount}</span></button>` +
       stores.map((s) => `<button class="chip ${state.store === s ? 'active' : ''}" data-store="${esc(s)}">
-        <span class="ic" style="background:${storeColor(s)}">${esc(s[0])}</span>${esc(s)}</button>`).join('');
+        ${storeIconHTML(s)}${esc(s)}<span class="chip-cnt">${counts[s] || 0}</span></button>`).join('');
   }
 
   function cardHTML(d) {
@@ -388,6 +418,7 @@
     const save = savings(d);
     const pct = offPct(d);
     const badges = [
+      d.dealScore ? `<span class="mb score">Score ${d.dealScore}</span>` : '',
       d.isDeal ? '<span class="mb deal">Live deal</span>' : '',
       isLowest(d) ? '<span class="mb low">Lowest ever</span>' : '',
       save ? `<span class="mb save">Save ${inr(save)}</span>` : '',
@@ -404,7 +435,7 @@
           <img src="${esc(d.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.opacity=0" />
           ${d.inStock ? '' : '<span class="oos">Out of stock</span>'}
         </div>
-        <div class="store"><i style="background:${storeColor(d.store)}"></i>${esc(d.store)}${d.time && !isCatalog(d) ? ` · ${ago(d.time)}` : ''}</div>
+        <div class="store">${storeIconHTML(d.store, 'store-ic')}${esc(d.store)}${d.time && !isCatalog(d) ? ` · ${ago(d.time)}` : ''}</div>
         <div class="title">${esc(withBrand(d))}</div>
         <div class="price-line">
           <div>
@@ -436,7 +467,7 @@
       }
     } else {
       el.sectionTitle.textContent = state.store !== 'all' ? `${state.store} deals`
-        : { home: 'Just dropped', drops: 'Biggest price drops', saved: 'Your saved deals' }[state.tab];
+        : { home: 'Top actual deals', drops: 'Biggest price drops', saved: 'Your saved deals' }[state.tab];
       el.loader.classList.toggle('hidden', state.tab === 'saved' || state.reachedEnd);
     }
 
@@ -496,7 +527,7 @@
           <img src="${esc(s.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.opacity=0" />
           ${offPct(s) ? `<span class="off-tag">${offPct(s)}% OFF</span>` : ''}
         </div>
-        <div class="store"><i style="background:${storeColor(s.store)}"></i>${esc(s.store)}</div>
+        <div class="store">${storeIconHTML(s.store, 'store-ic')}${esc(s.store)}</div>
         <div class="sim-title">${esc(withBrand(s))}</div>
         <div class="sim-price"><b>${priceHTML(s.price)}</b>${savings(s) ? `<s>${inr(s.mrp)}</s>` : ''}</div>
         ${cheaper ? `<span class="mb save">${inr(cheaper)} cheaper</span>` : s.isDeal ? '<span class="mb deal">Live deal</span>' : ''}
@@ -559,7 +590,7 @@
       <div class="sheet-head">
         <div>
           <h3>${esc(d.title)}</h3>
-          <div class="by"><i style="background:${storeColor(d.store)}"></i>${d.brand ? `By ${esc(d.brand)} · ` : ''}${esc(d.store)}${d.time ? (isCatalog(d) ? ` · price checked ${ago(d.time)}` : ` · ${ago(d.time)}`) : ''}</div>
+          <div class="by">${storeIconHTML(d.store, 'store-ic')}${d.brand ? `By ${esc(d.brand)} · ` : ''}${esc(d.store)}${d.time ? (isCatalog(d) ? ` · price checked ${ago(d.time)}` : ` · ${ago(d.time)}`) : ''}</div>
         </div>
         <div class="sheet-price">
           <div class="price">${priceHTML(d.price)}</div>
@@ -693,10 +724,28 @@
     render();
   });
 
-  el.sortBtn.addEventListener('click', () => {
-    const keys = Object.keys(SORTS);
-    state.sort = keys[(keys.indexOf(state.sort) + 1) % keys.length];
+  function renderSortMenu() {
+    el.sortMenu.innerHTML = Object.entries(SORTS)
+      .map(([k, label]) => `<button class="sort-opt ${state.sort === k ? 'active' : ''}" type="button" data-sort="${k}">${esc(label)}</button>`)
+      .join('');
+  }
+
+  el.sortBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    renderSortMenu();
+    el.sortMenu.classList.toggle('hidden');
+  });
+
+  el.sortMenu.addEventListener('click', (e) => {
+    const opt = e.target.closest('[data-sort]');
+    if (!opt) return;
+    state.sort = opt.dataset.sort;
+    el.sortMenu.classList.add('hidden');
     render();
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!el.sortWrap.contains(e.target)) el.sortMenu.classList.add('hidden');
   });
 
   // Show the new deals: leaves search and goes back to the live feed.

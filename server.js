@@ -20,8 +20,9 @@ if (!MONGO_URI) {
 }
 
 const POLL_MS = Number(POLL_MINUTES) * 60 * 1000;
-const CACHE_SIZE = 300;
+const CACHE_SIZE = 600;
 const PAGE_SIZE = 40;
+const MIN_DEAL_SCORE = 75;
 
 const STORES = {
   1: 'Flipkart', 2: 'Amazon', 6: 'Tata CLiQ', 7: 'Myntra',
@@ -41,8 +42,8 @@ const storeUrl = (sid, pid) => (pid != null && STORE_URL[sid] ? STORE_URL[sid](p
 
 // Only the fields the UI needs.
 const PROJECTION = {
-  sid: 1, pid: 1, Time: 1, title: 1, brand: 1, cat: 1, color: 1,
-  imgurl: 1, all_imgurls: 1, aff_url: 1,
+  sid: 1, pid: 1, Time: 1, time: 1, title: 1, brand: 1, cat: 1, color: 1,
+  imgurl: 1, all_imgurls: 1,
   price: 1, current_price: 1, mrp: 1, old_price: 1, discount: 1,
   rating: 1, rating_count: 1, inStock: 1, active: 1,
   price_insights: 1, graph_data: 1,
@@ -72,32 +73,108 @@ function decode(s) {
   });
 }
 
+function medianOf(nums) {
+  if (!nums.length) return null;
+  const s = nums.slice().sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
+}
+
+/**
+ * Computes a 0–100 dealScore from historical price, drop, savings, ratings, and freshness,
+ * and decides whether the product qualifies as an actual deal.
+ */
+function evaluateDeal({ price, mrp, oldPrice, drop, rating, ratingCount, inStock, insights, history, active, time }) {
+  const histPrices = (history || []).map((g) => g.p).filter((p) => typeof p === 'number' && p > 0);
+  const medianPrice = histPrices.length >= 3 ? medianOf(histPrices) : null;
+
+  if (!price || price <= 0 || !inStock) {
+    return { medianPrice, dealScore: 0, isActualDeal: false };
+  }
+
+  // 1. Historical price advantage (0–40 pts)
+  let histPts = 0;
+  if (medianPrice && medianPrice > price) {
+    const pctBelowMedian = (1 - price / medianPrice) * 100;
+    histPts += Math.min(25, Math.round(pctBelowMedian * 0.625));
+  }
+  if (insights?.lowest_ever != null && price <= insights.lowest_ever) histPts += 15;
+  else if (insights?.lowest_6m != null && price <= insights.lowest_6m) histPts += 10;
+  else if (insights?.lowest_1m != null && price <= insights.lowest_1m) histPts += 5;
+
+  // 2. Immediate drop & rupee savings (0–30 pts)
+  const dropPts = Math.min(20, Math.round(Math.min(Math.max(drop || 0, 0), 70) * (20 / 70)));
+  const realSave = Math.max(
+    oldPrice && oldPrice > price ? oldPrice - price : 0,
+    mrp && mrp > price ? (mrp - price) * 0.5 : 0,
+  );
+  const savePts = realSave > 0 ? Math.min(10, Math.round(Math.log10(realSave + 1) * 3.3)) : 0;
+
+  // 3. Product quality & review trust (0–20 pts)
+  const ratingPts = rating != null && rating >= 3.0
+    ? Math.min(12, Math.max(0, Math.round((rating - 3.0) * 6)))
+    : 0;
+  const countPts = ratingCount > 0 ? Math.min(8, Math.round(Math.log10(ratingCount + 1) * 2.3)) : 0;
+
+  // 4. Active status & freshness (0–10 pts)
+  const activePts = active ? 5 : 0;
+  const ageHours = time ? Math.max(0, (Date.now() - new Date(time).getTime()) / 36e5) : 999;
+  const freshPts = ageHours < 24 ? Math.max(0, Math.round(5 * (1 - ageHours / 24))) : 0;
+
+  const dealScore = Math.max(0, Math.min(100, histPts + dropPts + savePts + ratingPts + countPts + activePts + freshPts));
+
+  // Hard gates to pick only top actual deals (active, proven rating, meaningful drop, at/near historical low)
+  const isActive = !!active;
+  const hasRealDrop = (drop || 0) >= 25 || (medianPrice != null && price <= medianPrice * 0.75);
+  const atHistoricalLow =
+    (insights?.lowest_ever != null && price <= insights.lowest_ever) ||
+    (insights?.lowest_6m != null && price <= insights.lowest_6m);
+  const belowTypical = medianPrice == null || price <= medianPrice * 0.85;
+  const provenQuality = rating != null && rating >= 4.0 && (ratingCount || 0) >= 25;
+
+  const isActualDeal = isActive && hasRealDrop && atHistoricalLow && belowTypical && provenQuality && dealScore >= MIN_DEAL_SCORE;
+  return { medianPrice, dealScore, isActualDeal };
+}
+
 function shape(d) {
   const price = d.price ?? d.current_price;
   const offMrp = d.mrp && price && d.mrp > price ? Math.round((1 - price / d.mrp) * 100) : 0;
+  const drop = d.discount ? Math.round(d.discount) : 0;
+  const inStock = d.inStock === 1;
+  const insights = d.price_insights || null;
+  const history = (d.graph_data || []).map(g => ({ t: g.time, p: g.min_price }));
+  const dealTime = d.Time || (d.time ? new Date(String(d.time).replace(' ', 'T') + '+05:30') : null);
+  const { medianPrice, dealScore, isActualDeal } = evaluateDeal({
+    price, mrp: d.mrp, oldPrice: d.old_price, drop,
+    rating: d.rating, ratingCount: d.rating_count,
+    inStock, insights, history, active: d.active === 1, time: dealTime,
+  });
   return {
     id: String(d._id),
     sid: d.sid,
     pid: d.pid,
     store: STORES[d.sid] || `Store ${d.sid}`,
-    time: d.Time,
+    time: dealTime,
     title: decode(d.title),
     brand: decode(d.brand),
     cat: decode(d.cat),
     color: d.color,
     img: fixImg(d.imgurl),
     imgs: (d.all_imgurls || []).map(fixImg),
-    url: d.aff_url,
+    url: storeUrl(d.sid, d.pid),
     price,
     mrp: d.mrp,
     oldPrice: d.old_price,
-    drop: d.discount ? Math.round(d.discount) : 0, // % drop vs previous price
+    drop, // % drop vs previous price
     offMrp,
     rating: d.rating,
     ratingCount: d.rating_count,
-    inStock: d.inStock === 1,
-    insights: d.price_insights || null,
-    history: (d.graph_data || []).map(g => ({ t: g.time, p: g.min_price })),
+    inStock,
+    insights,
+    history,
+    medianPrice,
+    dealScore,
+    isActualDeal,
   };
 }
 
@@ -167,6 +244,13 @@ function shapeCatalog(p, deal) {
   for (let i = history.length - 1; i >= 0; i--) if (history[i].p !== price) { oldPrice = history[i].p; break; }
   const drop = oldPrice && price < oldPrice ? Math.round((1 - price / oldPrice) * 100) : 0;
   const offMrp = p.mrp && price && p.mrp > price ? Math.round((1 - price / p.mrp) * 100) : 0;
+  const inStock = p.stock === 1;
+  const active = !!(deal && deal.active === 1);
+  const { medianPrice, dealScore, isActualDeal } = evaluateDeal({
+    price, mrp: p.mrp, oldPrice, drop,
+    rating: p.rating, ratingCount: p.rating_count,
+    inStock, insights, history, active, time: p.lp_time,
+  });
   return {
     id: String(p._id),
     sid: p.sid,
@@ -179,8 +263,8 @@ function shapeCatalog(p, deal) {
     color: p.color,
     img: fixImg(p.imgurl),
     imgs: (p.all_imgurls || []).map(fixImg),
-    // Affiliate link when the product is a known deal, otherwise the store page (may be null).
-    url: (deal && deal.aff_url) || p.url || storeUrl(p.sid, p.pid),
+    // Direct store page (no affiliate link).
+    url: p.url || storeUrl(p.sid, p.pid),
     price,
     mrp: p.mrp,
     oldPrice,
@@ -188,10 +272,13 @@ function shapeCatalog(p, deal) {
     offMrp,
     rating: p.rating,
     ratingCount: p.rating_count,
-    inStock: p.stock === 1,
+    inStock,
     insights,
     history,
-    isDeal: !!(deal && deal.active === 1),
+    medianPrice,
+    dealScore,
+    isActualDeal,
+    isDeal: active,
   };
 }
 
@@ -204,7 +291,7 @@ async function loadCatalog(ids) {
 
   const keys = ordered.filter((d) => d.sid != null && d.pid != null).map((d) => ({ sid: d.sid, pid: d.pid }));
   const deals = keys.length
-    ? await col.find({ $or: keys }, { projection: { sid: 1, pid: 1, aff_url: 1, active: 1 } }).toArray()
+    ? await col.find({ $or: keys }, { projection: { sid: 1, pid: 1, active: 1 } }).toArray()
     : [];
   const dealBy = new Map(deals.map((d) => [`${d.sid}:${d.pid}`, d]));
   return ordered.map((p) => shapeCatalog(p, dealBy.get(`${p.sid}:${p.pid}`)));
@@ -216,7 +303,22 @@ let cache = [];            // newest first
 let lastTime = null;       // newest Time seen
 let lastPollAt = null;
 let lastPollError = null;
+let dailyCounts = { total: 0, byStore: {} };
 const clients = new Set(); // SSE responses
+
+async function refreshDailyCounts() {
+  const since = new Date(Date.now() - 24 * 3600 * 1000);
+  const docs = await col.find({ Time: { $gte: since } }, { projection: PROJECTION }).toArray();
+  const byStore = {};
+  let total = 0;
+  for (const doc of docs) {
+    const d = shape(doc);
+    if (!d.isActualDeal) continue;
+    byStore[d.store] = (byStore[d.store] || 0) + 1;
+    total += 1;
+  }
+  dailyCounts = { total, byStore };
+}
 
 function upsertIntoCache(deals) {
   const ids = new Set(deals.map(d => d.id));
@@ -228,6 +330,7 @@ async function loadInitial() {
   const docs = await col.find({}, { projection: PROJECTION })
     .sort({ Time: -1 }).limit(CACHE_SIZE).toArray();
   upsertIntoCache(docs.map(shape));
+  await refreshDailyCounts();
   lastPollAt = new Date();
   console.log(`[init] cached ${cache.length} deals, newest ${lastTime?.toISOString()}`);
 }
@@ -245,10 +348,13 @@ async function doPoll() {
       .sort({ Time: -1 }).limit(CACHE_SIZE).toArray();
     lastPollAt = new Date();
     lastPollError = null;
+    await refreshDailyCounts();
     if (docs.length) {
       const fresh = docs.map(shape);
       upsertIntoCache(fresh);
-      broadcast('deals', { deals: fresh, meta: meta() });
+      const actual = fresh.filter(d => d.isActualDeal);
+      if (actual.length) broadcast('deals', { deals: actual, meta: meta() });
+      else broadcast('meta', meta());
     } else {
       broadcast('meta', meta());
     }
@@ -265,6 +371,7 @@ function meta() {
     nextPollAt: lastPollAt ? new Date(lastPollAt.getTime() + POLL_MS) : null,
     pollMinutes: Number(POLL_MINUTES),
     error: lastPollError,
+    dailyCounts,
   };
 }
 
@@ -281,24 +388,26 @@ app.use(express.static(path.join(__dirname, 'public'), {
   },
 }));
 
-// GET /api/deals            -> newest cached deals
-// GET /api/deals?since=ISO  -> cached deals newer than ISO (catch-up after reconnect)
+const byScore = (a, b) => (b.dealScore || 0) - (a.dealScore || 0) || new Date(b.time) - new Date(a.time);
+
+// GET /api/deals            -> top actual deals (sorted by dealScore desc)
+// GET /api/deals?since=ISO  -> cached actual deals newer than ISO (catch-up after reconnect)
 //     &fresh=1              -> pull-to-refresh: check Mongo now if the last check is >60s old
-// GET /api/deals?before=ISO -> older page straight from Mongo
+// GET /api/deals?before=ISO -> older actual deals straight from Mongo
 app.get('/api/deals', async (req, res) => {
   try {
     const { since, before } = req.query;
     if (before) {
       const docs = await col.find({ Time: { $lt: new Date(before) } }, { projection: PROJECTION })
-        .sort({ Time: -1 }).limit(PAGE_SIZE).toArray();
-      return res.json({ deals: docs.map(shape), meta: meta() });
+        .sort({ Time: -1 }).limit(PAGE_SIZE * 3).toArray();
+      return res.json({ deals: docs.map(shape).filter(d => d.isActualDeal).sort(byScore).slice(0, PAGE_SIZE), meta: meta() });
     }
     if (since) {
       if (req.query.fresh && (!lastPollAt || Date.now() - lastPollAt.getTime() > 60000)) await poll();
       const t = new Date(since).getTime();
-      return res.json({ deals: cache.filter(d => new Date(d.time).getTime() > t), meta: meta() });
+      return res.json({ deals: cache.filter(d => d.isActualDeal && new Date(d.time).getTime() > t).sort(byScore), meta: meta() });
     }
-    res.json({ deals: cache.slice(0, 60), meta: meta() });
+    res.json({ deals: cache.filter(d => d.isActualDeal).sort(byScore).slice(0, 60), meta: meta() });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

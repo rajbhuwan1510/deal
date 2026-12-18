@@ -57,9 +57,12 @@
 
       <div class="section-head">
         <h2 id="sectionTitle">Just dropped</h2>
-        <button class="sort-btn" id="sortBtn"><span id="sortLabel">Newest</span>
-          <svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>
-        </button>
+        <div class="sort-wrap" id="sortWrap">
+          <button class="sort-btn" id="sortBtn" type="button"><span id="sortLabel">Newest</span>
+            <svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>
+          </button>
+          <div class="sort-menu hidden" id="sortMenu"></div>
+        </div>
       </div>
 
       <button class="new-pill hidden" id="newPill">
